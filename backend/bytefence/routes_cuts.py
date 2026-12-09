@@ -37,6 +37,10 @@ class SessionStreamIn(BaseModel):
 
 class SessionIn(BaseModel):
     session_code: str
+    hex_body: str = ""
+    body: str = ""
+    encoding: str = "hex"
+    sample_code: str = ""
 
 
 class JournalIn(BaseModel):
@@ -109,7 +113,15 @@ def dict_oob_route(body: SessionHexIn, user: dict = Depends(user_dep)):
 
 @router.post("/gates/unknown-version/block")
 def unknown_version_route(body: SessionIn, user: dict = Depends(user_dep)):
-    return _finish(block_unknown_version, body.session_code, operator=user["display_name"])
+    return _finish(
+        block_unknown_version,
+        body.session_code,
+        operator=user["display_name"],
+        hex_body=body.hex_body,
+        body=body.body,
+        encoding=body.encoding,
+        sample_code=body.sample_code,
+    )
 
 
 @router.post("/codec/pad-lie/block")

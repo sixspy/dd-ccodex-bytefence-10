@@ -49,6 +49,8 @@ if (!window.Vue) {
         streamId: "ui-stream",
         lastIngest: null,
         preview: null,
+        registryVersions: [],
+        gateNotice: null,
         error: "",
         pendingText: "",
         loading: false,
@@ -100,18 +102,20 @@ if (!window.Vue) {
       async bootstrap() {
         this.loading = true;
         try {
-          const [sessions, samples, book, perf, stats] = await Promise.all([
+          const [sessions, samples, book, perf, stats, registry] = await Promise.all([
             request("/api/fence/sessions?open_only=true", { token: this.token }),
             request("/api/fence/samples", { token: this.token }),
             request("/api/fence/cuts", { token: this.token }),
             request("/api/fence/perf/snapshot", { token: this.token }),
             request("/api/fence/records/stats", { token: this.token }),
+            request("/api/fence/version-registry", { token: this.token }),
           ]);
           this.sessions = sessions;
           this.samples = samples;
           this.cutList = book.cuts;
           this.perf = perf;
           this.recordStats = stats;
+          this.registryVersions = (registry || []).map((item) => Number(item.version));
           if (!this.sessionCode && sessions.length) {
             this.sessionCode = sessions[0].session_code;
           }
@@ -171,9 +175,24 @@ if (!window.Vue) {
             },
           });
           this.lastIngest = result;
-          this.pendingText = `缓冲 ${result.buffer_len} 字节，正式帧 ${result.frames_ok}`;
           await this.loadSession(this.sessionCode);
           this.perf = await request("/api/fence/perf/snapshot", { token: this.token });
+          const blocks = result.gate_blocks || [];
+          if (blocks.length) {
+            this.gateNotice = {
+              blocked: true,
+              title: "版本未登记禁升正式记录",
+              detail: blocks.map((b) => b.reason).join("；"),
+              version: blocks[0].version,
+              registered: this.registryVersions,
+              latency_ms: blocks[0].latency_ms,
+              budget_ms: blocks[0].within_budget !== undefined ? 200 : null,
+            };
+            this.pendingText = `版本闸拒升 ${blocks.length} 帧，正式册新增 ${result.official_records || 0} 条`;
+          } else {
+            this.gateNotice = null;
+            this.pendingText = `缓冲 ${result.buffer_len} 字节，结构帧 ${result.frames_ok}，写入记录 ${result.official_records || 0} 条`;
+          }
         } catch (err) {
           this.pendingText = "";
           this.error = err.message;
@@ -192,6 +211,19 @@ if (!window.Vue) {
             encoding: this.encoding,
           },
         });
+        if (this.preview.blocked) {
+          this.gateNotice = {
+            blocked: true,
+            title: "解码预览·版本闸",
+            detail: this.preview.reason,
+            version: this.preview.version,
+            registered: (this.preview.gate && this.preview.gate.registered_versions) || this.registryVersions,
+            latency_ms: this.preview.gate && this.preview.gate.latency_ms,
+            budget_ms: this.preview.gate && this.preview.gate.budget_ms,
+          };
+        } else if (this.preview.ok && this.preview.gate_passed) {
+          this.gateNotice = null;
+        }
       },
       async oneshot() {
         if (!this.sessionCode || !this.chunkBody) {
@@ -206,8 +238,22 @@ if (!window.Vue) {
             encoding: this.encoding,
           },
         });
-        this.pendingText = result.ok ? "整包已写入正式册" : `拒写：${result.reason}`;
         await this.loadSession(this.sessionCode);
+        if (result.blocked) {
+          this.gateNotice = {
+            blocked: true,
+            title: "整包写入·版本闸拒升",
+            detail: result.reason,
+            version: result.version,
+            registered: result.registered_versions || this.registryVersions,
+            latency_ms: result.latency_ms,
+            budget_ms: result.budget_ms,
+          };
+          this.pendingText = `拒升：${result.reason}`;
+        } else {
+          this.gateNotice = null;
+          this.pendingText = result.ok ? "整包已写入正式册" : `拒写：${result.reason}`;
+        }
       },
       async fireCut(cut) {
         const path = cut.path;
@@ -219,7 +265,20 @@ if (!window.Vue) {
             body,
             token: needAuth ? this.token : undefined,
           });
-          this.pendingText = res.detail || "切口待写";
+          if (cut.cut === 10) {
+            this.gateNotice = {
+              blocked: res.blocked === true,
+              title: res.title,
+              detail: res.detail || res.reason || "切口返回",
+              version: res.version,
+              registered: res.registered_versions || this.registryVersions,
+              latency_ms: res.latency_ms,
+              budget_ms: res.budget_ms,
+            };
+            this.pendingText = res.detail || "切口待写";
+          } else {
+            this.pendingText = res.detail || "切口待写";
+          }
         } catch (err) {
           this.error = err.message;
         }
@@ -252,6 +311,17 @@ if (!window.Vue) {
           </div>
         </header>
         <p class="error-line" v-if="error">{{ error }}</p>
+        <div v-if="gateNotice" :class="['gate-notice', gateNotice.blocked ? 'is-block' : 'is-pass']" role="alert">
+          <div class="gate-notice-head">
+            <strong>{{ gateNotice.blocked ? '［版本闸拒升］' : '［版本闸放行］' }} · {{ gateNotice.title }}</strong>
+            <button type="button" class="ghost mini-btn" @click="gateNotice = null">关闭</button>
+          </div>
+          <p class="gate-notice-detail">{{ gateNotice.detail }}</p>
+          <p class="num gate-notice-meta" v-if="gateNotice.version != null">
+            容器版本 v{{ gateNotice.version }} · 已登记 {{ (gateNotice.registered || []).map((v) => 'v' + v).join('、') || '—' }}
+            <template v-if="gateNotice.latency_ms != null"> · 拒升耗时 {{ Number(gateNotice.latency_ms).toFixed(2) }} ms<span v-if="gateNotice.budget_ms"> / 预算 {{ gateNotice.budget_ms }} ms</span></template>
+          </p>
+        </div>
         <pending-strip :text="pendingText" :cuts="cutList" />
         <main class="main-stage" v-show="!loading">
           <ingest-desk
@@ -279,6 +349,7 @@ if (!window.Vue) {
             :records="records"
             :stats="recordStats"
             :summary="sessionSummary"
+            :registry-versions="registryVersions"
           />
           <isolate-desk
             v-show="view === 'isolate'"

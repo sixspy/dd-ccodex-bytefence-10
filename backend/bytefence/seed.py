@@ -17,6 +17,7 @@ from backend.bytefence.codec.frame import (
     encode_with_dict_entry,
     pack_tlv,
 )
+from backend.bytefence.gates.version_gate import ensure_version_registry
 from backend.bytefence.perf.snapshot import capture_snapshot
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
@@ -64,6 +65,8 @@ def _build_sample_hex(sample_code: str) -> str:
 
 
 def seed_all(conn) -> None:
+    ensure_version_registry(conn)
+
     for user in _load("users.json"):
         conn.execute(
             """
@@ -109,7 +112,7 @@ def seed_all(conn) -> None:
                 sample["title"],
                 sample["kind"],
                 sample.get("note", ""),
-                hex_preview[:240],
+                hex_preview,
             ),
         )
 

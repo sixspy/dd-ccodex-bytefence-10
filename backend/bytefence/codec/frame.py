@@ -53,6 +53,7 @@ class DecodeOk:
     records: list[dict[str, Any]]
     raw_len: int
     dict_size: int
+    frame_bytes: bytes = b""
 
 
 @dataclass
@@ -281,6 +282,7 @@ def decode_container(
         records=records,
         raw_len=len(data),
         dict_size=sum(1 for n in nodes if n.tag == TAG_DICT_ENTRY),
+        frame_bytes=bytes(data),
     )
 
 

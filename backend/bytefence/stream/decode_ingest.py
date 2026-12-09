@@ -3,6 +3,7 @@
 from backend.bytefence.clock import now_text
 from backend.bytefence.codec.frame import decode_container, decode_stream
 from backend.bytefence.db import one
+from backend.bytefence.gates.version_gate import evaluate_version_gate, enforce_version_gate
 from backend.bytefence.lookup import normalize_stream_id, require_session
 
 
@@ -82,6 +83,8 @@ def append_chunk(conn, session_code: str, stream_id: str, chunk: bytes) -> dict:
     oks, rejects, tail = decode_stream(merged)
     official_ids: list[int] = []
     isolate_ids: list[int] = []
+    gate_blocks: list[dict] = []
+    promoted_frames = 0
     from backend.bytefence.codec.frame import PARTIAL_REASONS
 
     for reject in rejects:
@@ -91,6 +94,28 @@ def append_chunk(conn, session_code: str, stream_id: str, chunk: bytes) -> dict:
         if reject.reason not in ("帧前噪声",):
             isolate_ids.append(_isolate(conn, session_code, reject.reason, chunk))
     for ok in oks:
+        # 版本登记闸：未登记版本一律拒升，绝不写 official_records（甲路径）。
+        block = enforce_version_gate(
+            conn,
+            session_code,
+            stream_id,
+            version=ok.version,
+            raw=ok.frame_bytes or merged,
+            byte_len=ok.raw_len,
+        )
+        if block is not None:
+            gate_blocks.append(
+                {
+                    "version": block["version"],
+                    "reason": block["reason"],
+                    "code": block["code"],
+                    "isolated_id": block["isolated_id"],
+                    "latency_ms": block["latency_ms"],
+                    "within_budget": block["within_budget"],
+                }
+            )
+            continue
+        promoted_frames += 1
         official_ids.extend(_write_records(conn, session_code, ok, stream_id))
     _save_buffer(conn, session_code, stream_id, tail)
     return {
@@ -99,6 +124,9 @@ def append_chunk(conn, session_code: str, stream_id: str, chunk: bytes) -> dict:
         "appended": len(chunk),
         "buffer_len": len(tail),
         "frames_ok": len(oks),
+        "promoted_frames": promoted_frames,
+        "official_records": len(official_ids),
+        "gate_blocks": gate_blocks,
         "rejects": [{"reason": r.reason, "byte_len": r.byte_len} for r in rejects],
         "official_ids": official_ids,
         "isolated_ids": isolate_ids,
@@ -110,7 +138,20 @@ def preview_bytes(conn, session_code: str, raw: bytes) -> dict:
     require_session(conn, session_code)
     from backend.bytefence.codec.frame import preview_tree
 
-    return preview_tree(raw)
+    tree = preview_tree(raw)
+    # 交割展示面必须与闸面/册一致：结构可解析不等于可交割，未登记版本不得画绿。
+    if tree.get("ok"):
+        decision = evaluate_version_gate(conn, int(tree["version"]))
+        tree["gate"] = decision
+        tree["gate_passed"] = bool(decision["passed"])
+        tree["deliverable"] = bool(decision["passed"])
+        if not decision["passed"]:
+            tree["blocked"] = True
+            tree["reason"] = decision["reason"]
+    else:
+        tree["gate_passed"] = False
+        tree["deliverable"] = False
+    return tree
 
 
 def one_shot_ingest(conn, session_code: str, raw: bytes) -> dict:
@@ -126,6 +167,30 @@ def one_shot_ingest(conn, session_code: str, raw: bytes) -> dict:
             "reason": parsed.reason,
             "isolated_id": draft_id,
             "official_ids": [],
+        }
+    # 版本登记闸：未登记版本在整包写入前拒升（甲路径），正式册零增。
+    block = enforce_version_gate(
+        conn,
+        session_code,
+        "oneshot",
+        version=parsed.version,
+        raw=raw,
+        byte_len=parsed.raw_len,
+    )
+    if block is not None:
+        return {
+            "ok": False,
+            "blocked": True,
+            "gate": "version-registry",
+            "code": block["code"],
+            "reason": block["reason"],
+            "version": block["version"],
+            "registered_versions": block["registered_versions"],
+            "isolated_id": block["isolated_id"],
+            "official_ids": [],
+            "latency_ms": block["latency_ms"],
+            "budget_ms": block["budget_ms"],
+            "within_budget": block["within_budget"],
         }
     ids = _write_records(conn, session_code, parsed, "oneshot")
     return {"ok": True, "official_ids": ids, "records": parsed.records, "version": parsed.version}

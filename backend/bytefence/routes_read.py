@@ -4,9 +4,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from backend.bytefence.auth import enter, leave, user_dep
-from backend.bytefence.codec.frame import body_from_text, preview_tree
+from backend.bytefence.codec.frame import body_from_text
 from backend.bytefence.cut_registry import all_cuts
 from backend.bytefence.db import session
+from backend.bytefence.gates.version_gate import list_version_registry
 from backend.bytefence.lookup import Missing
 from backend.bytefence.perf.snapshot import latest_snapshot
 from backend.bytefence.records import list_records, record_stats, session_record_summary
@@ -75,6 +76,12 @@ def cuts(_user: dict = Depends(user_dep)):
 @router.get("/samples")
 def samples(_user: dict = Depends(user_dep)):
     return _read(list_samples)
+
+
+@router.get("/version-registry")
+def version_registry(_user: dict = Depends(user_dep)):
+    """BF02 版本登记表：版本闸只放行表内版本。"""
+    return _read(list_version_registry)
 
 
 @router.get("/sessions")
@@ -169,7 +176,7 @@ def decode_preview_raw(body: PreviewIn, _user: dict = Depends(user_dep)):
         raw = body_from_text(body.body, body.encoding)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return preview_tree(raw)
+    return _read(preview_bytes, body.session_code, raw)
 
 
 @router.get("/perf/snapshot")

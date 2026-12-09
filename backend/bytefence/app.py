@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from backend.bytefence.db import connect, init_schema
+from backend.bytefence.gates.version_gate import ensure_version_registry
 from backend.bytefence.routes_cuts import router as cut_router
 from backend.bytefence.routes_read import router as read_router
 from backend.bytefence.seed import seed_all
@@ -18,6 +19,7 @@ def bootstrap() -> None:
     conn = connect()
     try:
         init_schema(conn)
+        ensure_version_registry(conn)
         count = conn.execute("SELECT COUNT(*) AS c FROM users").fetchone()["c"]
         if int(count) == 0:
             seed_all(conn)

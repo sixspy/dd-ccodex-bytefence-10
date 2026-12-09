@@ -13,7 +13,21 @@ def test_each_cut_pending(authed):
         if mod.CUT_NO == 15:
             response = client.post(mod.PATH, headers=headers, json={})
         elif mod.CUT_NO == 10:
+            # 切口 10 已实装（甲路径）：无样本参数时用内置 SMP-VER-UNK-10 探针，
+            # 必须返回真实拒升裁决，而不是空桩 pending。
             response = client.post(mod.PATH, headers=headers, json={"session_code": "DEC-2508A"})
+            assert response.status_code == 200, mod.PATH
+            data = response.json()
+            assert data.get("pending") is False
+            assert data.get("blocked") is True
+            assert data.get("promoted") is False
+            assert data.get("wrote") is False
+            assert data.get("version") == 10
+            assert data.get("sample_code") == "SMP-VER-UNK-10"
+            assert "版本未登记" in data.get("reason", "")
+            assert data.get("official_ids") == []
+            assert data.get("within_budget") is True
+            continue
         elif mod.CUT_NO == 14:
             response = client.post(
                 mod.PATH,

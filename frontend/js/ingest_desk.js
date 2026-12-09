@@ -65,7 +65,11 @@ export const IngestDesk = {
           <h3>半包缓冲</h3>
           <ul><li v-for="(line, idx) in bufferLines" :key="idx">{{ line }}</li></ul>
           <div v-if="lastIngest" class="ingest-result">
-            <p>追加 {{ lastIngest.appended }} 字节，正式帧 {{ lastIngest.frames_ok }}</p>
+            <p>追加 {{ lastIngest.appended }} 字节 · 结构帧 {{ lastIngest.frames_ok }} · 正式写入记录 {{ lastIngest.official_records ?? lastIngest.frames_ok }}</p>
+            <p v-if="lastIngest.gate_blocks && lastIngest.gate_blocks.length" class="gate-block-line">
+              <strong>版本闸拒升 {{ lastIngest.gate_blocks.length }} 帧，正式册零增：</strong>
+              <span v-for="(b, i) in lastIngest.gate_blocks" :key="'gb' + i" class="gate-block-reason">{{ b.reason }}<br /></span>
+            </p>
             <p v-if="lastIngest.rejects && lastIngest.rejects.length">拒收 {{ lastIngest.rejects.length }} 段</p>
             <p>缓冲 {{ lastIngest.buffer_len }} 字节</p>
           </div>

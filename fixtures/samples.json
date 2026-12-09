@@ -47,5 +47,12 @@
     "kind": "stress",
     "note": "0x0004 + 0x0005 组合",
     "hex_preview": ""
+  },
+  {
+    "sample_code": "SMP-VER-UNK-10",
+    "title": "版本未登记探针",
+    "kind": "version-unknown",
+    "note": "魔数 BF02 正确但版本字节=10 不在版本登记表；甲路径须拒升、预览不得画绿",
+    "hex_preview": "424630320a0001000000787b227265636f72645f6964223a225245432d5645522d554e4b2d3130222c227469746c65223a22e69caae799bbe8aeb0e78988e69cace68ea2e99288222c22626f6479223a22534d502d5645522d554e4b2d313020e9ad94e695b0e6ada3e7a1aee4bd86e78988e69cace58fb7e69caae799bbe8aeb0227d"
   }
 ]
